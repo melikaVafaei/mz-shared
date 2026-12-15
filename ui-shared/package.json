@@ -1,0 +1,13 @@
+{
+  "name": "@mz/ui-shared",
+  "version": "0.1.0",
+  "description": "کامپوننت‌های ریاکت مشترک: AppFrame (با سایدبار اختیاری) + UserMenu",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  }
+}

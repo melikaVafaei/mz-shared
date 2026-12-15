@@ -1,0 +1,14 @@
+{
+  "name": "@mz/core",
+  "version": "0.1.0",
+  "description": "کلاینت API، گارد مرکزی ۴۰۱ و پیکربندی مشترک (runtime config از env)",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "mz-shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "پکیج‌های مشترک برای همه‌ی اپ‌های mz (core + ui-shared) — هنوز منتشر نمی‌شود",
+  "workspaces": [
+    "core",
+    "ui-shared"
+  ],
+  "scripts": {
+    "check": "node --input-type=module -e \"import('@mz/core').then(m=>{const ok=typeof m.createServiceClient==='function'; console.log('core client:', ok); if(!ok)process.exit(1)})  &&  console.log('ui-shared import ok:', (await import('@mz/ui-shared'))!=null)\""
+  }
+}
