@@ -3,7 +3,6 @@
 // After logout the base guard sends it to /login?next=current-path.
 "use client";
 import React from "react";
-import { useSession } from "./useSession.js";
 import { useMzEvent } from "./useMzEvent.js";
 import { UserMenu } from "./UserMenu.jsx";
 import { logout } from "@mz/core";
@@ -28,7 +27,6 @@ function BaseSidebar({ basePath }) {
  * @param {React.ReactNode} p.children @param {string} [p.basePath]
  */
 export function AppFrame({ brand = "mz", sidebar, noSidebar, user, onLogout, children, basePath = "" }) {
-  const session = useSession();
   const greet = useMzEvent("greeting"); // child→parent: app message shown in the base header
   // central logout: after the cookie is cleared, return to the current path (with ?next=)
   const handleLogout = async () => {
@@ -36,7 +34,8 @@ export function AppFrame({ brand = "mz", sidebar, noSidebar, user, onLogout, chi
     window.location.href = "/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
   };
   onLogout = onLogout ?? handleLogout;
-  const headerUser = user ?? <UserMenu username={session?.username} onLogout={onLogout} />;
+  // UserMenu fetches the session itself (react-query cache is shared), so no prop drill here
+  const headerUser = user ?? <UserMenu onLogout={onLogout} />;
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", fontFamily: "sans-serif" }}>
       <header style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px",

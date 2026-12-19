@@ -5,8 +5,8 @@
 import React from "react";
 
 const SERVICE_URL = typeof process !== "undefined"
-  ? (process.env.NEXT_PUBLIC_SERVICE_URL ?? "http://localhost/api/v1")
-  : "http://localhost/api/v1";
+  ? (process.env.NEXT_PUBLIC_SERVICE_URL ?? "http://localhost:8000/api/v1")
+  : "http://localhost:8000/api/v1";
 
 // safety: next must be a relative path of this site (not // and not a full address)
 const safeNext = (next) => /^\/(?!\/)/.test(next ?? "") ? next : null;

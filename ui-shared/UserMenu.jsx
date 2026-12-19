@@ -4,8 +4,8 @@ import { useSession } from "./useSession.js";
 
 /** @param {object} p @param {string} [p.username] @param {() => void} [p.onLogout] */
 export function UserMenu({ username, onLogout }) {
-  const session = useSession();
-  const name = session?.username ?? username ?? "کاربر";
+  const { user: session, loading } = useSession();
+  const name = session?.username ?? username ?? (loading ? "…" : "کاربر");
 
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
