@@ -1,35 +1,22 @@
-// @mz/core — کلاینت HTTP کوچک با گارد مرکزی ۴۰۱
-//
-// چرا اینجا؟ چون همه‌ی اپ‌ها (app-one, app-two و غیره) از همین یک کلاینت
-// استفاده می‌کنند؛ اگر سشن باطل شد، همه‌ی‌جا یک‌جور هدایت می‌شوند (مثلاً به login).
-//
-// آدرس سرویس فقط از env می‌آید (قانون: آدرس‌ها از env). هیچ ادرس ثابتی اینجا نیست.
-// در Next.js این را از server-side تن‌ظیم می‌کنیم تا در مرورگر لو نرود.
+// @mz/core — shared HTTP client with a central 401 guard.
+// All apps use this client; the address only comes from env.
 
-const validLoginPaths = ["/v1/auth/login", "/v1/chat/stream"];
-
-/**
- * یک کلاینت API می‌سازد.
- * @param {object} options
- * @param {string} options.serviceUrl  پایه‌ی آدرس (مثلاً از process.env)
- * @param {string} options.basePath    پیشوند مسیرِ اپ (برنامه‌نویسِ هر اپ توی خودش set می‌کند)
- * @param {(code:number, next:()=>void)=>void} options.onUnauthorized  عمل مرکزی روی ۴۰۱
- * @param {(url:string, init?:object, o?:object)=>Promise<Response>} $fetch  برای تست‌پذیری
- */
+/** API client with a central guard. On 401, onUnauthorized runs in one place. */
 export function createServiceClient({ serviceUrl, basePath = "", onUnauthorized, $fetch = fetch }) {
   if (!serviceUrl) throw new Error("createServiceClient: serviceUrl is required (set from env)");
 
-  const base = serviceUrl.replace(/\/+$/, ""); // بدون اسلش انتهایی
+  const base = serviceUrl.replace(/\/+$/, ""); // strip trailing slash
 
   function pathOf(url, init) {
-    return basePath + (init?.query && Object.keys(init.query).length
-      ? "/" + url + "?" + new URLSearchParams(init.query).toString()
-      : "/" + url);
+    const clean = "/" + String(url).replace(/^\/+/, "");
+    const qs = init?.query && Object.keys(init.query).length
+      ? "?" + new URLSearchParams(init.query).toString()
+      : "";
+    return basePath + clean + qs;
   }
 
   async function request(method, url, { body, query } = {}) {
     const headers = { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) };
-    // credentials: "include" → کوکی sessionId را می‌فرستد (برای گارد ۴۰۱ لازم است)
     const res = await $fetch(base + pathOf(url, { query }), {
       method,
       headers,
@@ -38,8 +25,9 @@ export function createServiceClient({ serviceUrl, basePath = "", onUnauthorized,
     });
 
     if (res.status === 401) {
-      // گارد مرکزی: هر جا ۴۰۱ بیاید، این یک‌جا اجرا می‌شود
+      // central guard: any 401 is handled in one place (base default; app can override)
       if (onUnauthorized) onUnauthorized(res.status, () => goLogin(basePath));
+      else goLogin(basePath);
       throw { status: 401, message: "unauthorized" };
     }
     if (!res.ok) throw { status: res.status, message: "request failed" };
@@ -54,10 +42,132 @@ export function createServiceClient({ serviceUrl, basePath = "", onUnauthorized,
   };
 }
 
-/** قبلاً از shared==> در نسخه‌ی نهایی، به /login برمی‌گردیم (گام ۴: اپ‌ها) */
-function goLogin(basePath) {
-  if (typeof window !== "undefined") {
-    // آدرس login را در گام ۴ که صفحه‌ی auth را داریم تکمیل می‌کنیم
-    console.warn("[mz-core] 401 — redirect to login (not yet wired)");
+/** Central login/logout (in the platform). Apps only call these. */
+export async function login({ serviceUrl = "/api/v1", username, password, $fetch = fetch } = {}) {
+  const res = await $fetch(`${serviceUrl.replace(/\/+$/, "")}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) throw new Error("login failed");
+  return res.json();
+}
+
+export async function logout({ serviceUrl = "/api/v1", $fetch = fetch } = {}) {
+  try {
+    await $fetch(`${serviceUrl.replace(/\/+$/, "")}/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+    });
+  } finally {
+    // even if the server does not respond, clear the cookie locally so logout is definitive
+    if (typeof document !== "undefined") {
+      document.cookie = "sessionId=; Max-Age=0; Path=/";
+    }
   }
 }
+
+/** Central 401 guard: go to /login and keep the current path in ?next= */
+function goLogin(basePath) {
+  if (typeof window !== "undefined") {
+    const next = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.href = "/login?next=" + next;
+  }
+}
+
+// createInstance — the company's microservice pattern: each project defines its own services.
+// No domainUrl given → relative address → the central gateway routes to that service's backend.
+
+const ENV = typeof process !== "undefined" ? process.env ?? {} : {};
+
+/** A microservice client; microAddress required, domainUrl optional. */
+export function createInstance({
+  protocol = ENV.PROTOCOL ?? "http:",
+  domainUrl,
+  microAddress = "/",
+} = {}) {
+  const micro = "/" + String(microAddress).replace(/^\/+/, "");
+  let prefix = micro;
+  if (domainUrl) {
+    const proto = /^https?:$/.test(protocol) ? protocol : protocol.replace(/:$/, "") + ":";
+    if (/^https?:\/\//.test(domainUrl)) prefix = domainUrl + micro; // full address already includes proto
+    else prefix = `${proto}//${domainUrl}${micro}`;
+  }
+
+  async function request(method, pathname, bodyOrOpts) {
+    let opts = {};
+    let body;
+    if (arguments.length > 2) {
+      if (bodyOrOpts !== null && typeof bodyOrOpts === "object" && !Array.isArray(bodyOrOpts) && ("params" in bodyOrOpts || "headers" in bodyOrOpts || "body" in bodyOrOpts)) opts = bodyOrOpts;
+      else body = bodyOrOpts;
+    }
+    const qs = opts.params ? "?" + new URLSearchParams(opts.params).toString() : "";
+    const path = "/" + String(pathname).replace(/^\/+/, "");
+    const url = prefix + path + qs;
+
+    const headers = { "Content-Type": "application/json", ...(opts.headers ?? {}) };
+    const init = {
+      method,
+      headers,
+      credentials: "include",
+      body: body !== undefined ? JSON.stringify(body) : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    };
+    const res = await fetch(url, init);
+
+    if (res.status === 401) goLogin();
+    if (!res.ok) throw { status: res.status, message: "request failed" };
+    return res.json();
+  }
+
+  return {
+    get: (pathname, options) => request("GET", pathname, options),
+    post: (pathname, body, options) => request("POST", pathname, body, options),
+    put: (pathname, body, options) => request("PUT", pathname, body, options),
+    patch: (pathname, body, options) => request("PATCH", pathname, body, options),
+    delete: (pathname, options) => request("DELETE", pathname, options),
+  };
+}
+
+// bus — base↔zone communication without shared live memory: "store and re-read".
+// emit → stores in sessionStorage + BroadcastChannel; on → listens in the same and other tabs.
+
+const chan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("mz-bus") : null;
+const listeners = new Map();
+
+if (chan) {
+  chan.onmessage = (e) => {
+    const { type, payload } = e.data ?? {};
+    if (type) emit(type, payload, true); // local dispatch without re-sending to the channel
+  };
+}
+
+function emit(type, payload, fromChannel) {
+  const data = payload ?? {};
+  try {
+    if (!fromChannel) sessionStorage.setItem(`mz:${type}`, JSON.stringify(data));
+    if (chan && !fromChannel) chan.postMessage({ type, payload: data });
+  } catch {}
+  const set = listeners.get(type);
+  if (set) for (const cb of [...set]) {
+    try { cb(data); } catch {}
+  }
+}
+function on(type, cb) {
+  if (!listeners.has(type)) listeners.set(type, new Set());
+  listeners.get(type).add(cb);
+  return () => listeners.get(type)?.delete(cb);
+}
+function read(type) {
+  try {
+    const raw = sessionStorage.getItem(`mz:${type}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+export const bus = {
+  emit,
+  on,
+  read,
+};
+

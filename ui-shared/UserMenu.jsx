@@ -1,16 +1,16 @@
-// UserMenu — «نام کاربر + دکمه‌ی خروج»؛ رفتار خروج را اپ‌ها به شکل callback می‌دهند
+// UserMenu — username from the backend session (useSession → /v1/me) and the central logout button
 import React from "react";
+import { useSession } from "./useSession.js";
 
-/**
- * @param {object} p
- * @param {string} [p.username]  نام کاربری که در هدر نمایش داده می‌شود
- * @param {() => void} [p.onLogout]  تابعی برای اتصال به «خروج» (در گام ۴ به revoke وصل می‌شود)
- */
+/** @param {object} p @param {string} [p.username] @param {() => void} [p.onLogout] */
 export function UserMenu({ username, onLogout }) {
+  const session = useSession();
+  const name = session?.username ?? username ?? "کاربر";
+
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
       <span style={{ background: "#2b6cb0", borderRadius: 999, padding: "2px 10px", fontSize: 13 }}>
-        {username ?? "کاربر"}
+        {name}
       </span>
       {onLogout ? (
         <button type="button" onClick={onLogout}
