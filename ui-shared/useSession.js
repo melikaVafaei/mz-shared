@@ -6,8 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 import { createServiceClient } from "@mz/core";
 
 // shared client — same contract as "api" in the apps (serviceUrl from env on the server,
-// NEXT_PUBLIC_SERVICE_URL in the browser). Defaults to the gateway so /v1/me (and the 401
-// redirect to /login) work even when an app is opened on its own port during a demo.
+// NEXT_PUBLIC_SERVICE_URL in the browser). The default is RELATIVE (/api/v1): the browser
+// talks to the app's own origin, and the app proxies /api to the infra gateway (via
+// @mz/core/next withMz in dev, or the real ingress in prod). No hard-coded infra address.
 const serviceUrl =
   typeof window === "undefined"
     ? (typeof process !== "undefined" ? process.env.SERVICE_URL : undefined)
@@ -17,7 +18,7 @@ let client;
 function getClient() {
   if (!client) {
     client = createServiceClient({
-      serviceUrl: serviceUrl || "http://localhost:8000/api/v1",
+      serviceUrl: serviceUrl || "/api/v1",
       basePath: "",
     });
   }

@@ -1,12 +1,13 @@
 // MzLogin — the base login form (standalone, no dependency on AppFrame/react-query).
 // auth-zone in the platform renders it; after login it goes to ?next= or home.
+// Default service URL is RELATIVE (/api/v1) for the same reason as useSession:
+// the browser talks to the app's own origin, which proxies /api to the infra gateway.
 "use client";
 
 import React from "react";
 
-const SERVICE_URL = typeof process !== "undefined"
-  ? (process.env.NEXT_PUBLIC_SERVICE_URL ?? "http://localhost:8000/api/v1")
-  : "http://localhost:8000/api/v1";
+const SERVICE_URL =
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_SERVICE_URL) || "/api/v1";
 
 // safety: next must be a relative path of this site (not // and not a full address)
 const safeNext = (next) => /^\/(?!\/)/.test(next ?? "") ? next : null;
