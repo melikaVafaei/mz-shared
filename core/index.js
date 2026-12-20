@@ -1,7 +1,26 @@
 // @mz/core — shared HTTP client with a central 401 guard.
 // All apps use this client; the address only comes from env.
+//
+// 401 handling: try ONE session refresh (single-flight, shared across all calls),
+// then retry the original request once; if that fails, run the central guard
+// (redirect to /login?next=...).
 
-/** API client with a central guard. On 401, onUnauthorized runs in one place. */
+/** POST {base}/auth/refresh — single-flight: concurrent 401s share one refresh. */
+let refreshPromise = null;
+async function refreshOnce(base, $fetch) {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = $fetch(`${base.replace(/\/+$/, "")}/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+  })
+    .then((r) => r.ok)
+    .catch(() => false)
+    .finally(() => { refreshPromise = null; });
+  return refreshPromise;
+}
+
+/** API client with a central guard. On 401: refresh once, retry once, else central guard. */
 export function createServiceClient({ serviceUrl, basePath = "", onUnauthorized, $fetch = fetch }) {
   if (!serviceUrl) throw new Error("createServiceClient: serviceUrl is required (set from env)");
 
@@ -15,7 +34,7 @@ export function createServiceClient({ serviceUrl, basePath = "", onUnauthorized,
     return basePath + clean + qs;
   }
 
-  async function request(method, url, { body, query } = {}) {
+  async function request(method, url, { body, query } = {}, retry = false) {
     const headers = { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) };
     const res = await $fetch(base + pathOf(url, { query }), {
       method,
@@ -25,6 +44,10 @@ export function createServiceClient({ serviceUrl, basePath = "", onUnauthorized,
     });
 
     if (res.status === 401) {
+      // one refresh attempt (single-flight), then retry the request once
+      if (!retry && (await refreshOnce(base, $fetch))) {
+        return request(method, url, { body, query }, true);
+      }
       // central guard: any 401 is handled in one place (base default; app can override)
       if (onUnauthorized) onUnauthorized(res.status, () => goLogin(basePath));
       else goLogin(basePath);
@@ -95,7 +118,7 @@ export function createInstance({
     else prefix = `${proto}//${domainUrl}${micro}`;
   }
 
-  async function request(method, pathname, bodyOrOpts) {
+  async function request(method, pathname, bodyOrOpts, retry = false) {
     let opts = {};
     let body;
     if (arguments.length > 2) {
@@ -115,8 +138,13 @@ export function createInstance({
     };
     const res = await fetch(url, init);
 
-    if (res.status === 401) goLogin();
-    if (!res.ok) throw { status: res.status, message: "request failed" };
+    if (res.status === 401) {
+      if (!retry && (await refreshOnce(prefix, fetch))) {
+        return request(method, pathname, bodyOrOpts, true);
+      }
+      goLogin(micro);
+    }
+    if (!res.ok && !(res.status === 401)) throw { status: res.status, message: "request failed" };
     return res.json();
   }
 
